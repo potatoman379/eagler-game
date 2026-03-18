@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <style>
+        body, html { margin: 0; padding: 0; overflow: hidden; height: 100vh; background: #000; }
+        #container { width: 100%; height: 100%; position: relative; }
+        iframe { width: 100%; height: 100%; border: none; display: none; }
+        
+        .play-btn { 
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            padding: 30px 60px; background: #4a148c; color: white; 
+            font: bold 24px sans-serif; border: 3px solid white; cursor: pointer; z-index: 10;
+        }
+
+        #status {
+            position: fixed; top: 10px; right: 10px; color: #0f0; 
+            font: 12px monospace; background: rgba(0,0,0,0.7); padding: 5px;
+            z-index: 100; pointer-events: none; display: none;
+        }
+    </style>
+</head>
+<body>
+
+<div id="container">
+    <div id="status">SHIFT LOCK: ACTIVE (L to Toggle)</div>
+    <button class="play-btn" onclick="start()">CLICK TO PLAY</button>
+    <iframe id="game" allow="pointer-lock; fullscreen; keyboard"></iframe>
+</div>
+
+<script>
+    let isShiftLockEnabled = true;
+    const game = document.getElementById('game');
+    const status = document.getElementById('status');
+
+    function attemptLock() {
+        if (!isShiftLockEnabled) return;
+        
+        // Target the game canvas specifically
+        const canvas = game.contentDocument?.querySelector('canvas');
+        const target = canvas || game;
+
+        if (document.pointerLockElement !== target) {
+            target.requestPointerLock({
+                unadjustedMovement: true
+            });
+        }
+    }
+
+    // Toggle and Manual Trigger
+    window.addEventListener('keydown', (e) => {
+        if (e.key.toLowerCase() === 'l') {
+            isShiftLockEnabled = !isShiftLockEnabled;
+            if (!isShiftLockEnabled) document.exitPointerLock();
+            status.innerText = isShiftLockEnabled ? "SHIFT LOCK: ACTIVE" : "SHIFT LOCK: OFF";
+            status.style.color = isShiftLockEnabled ? "#0f0" : "#f00";
+        }
+        if (e.key === 'Shift') attemptLock();
+    });
+
+    // The "Aggressive" Fix: Try to lock whenever the mouse moves inside the frame
+    document.addEventListener('mousemove', () => {
+        if (isShiftLockEnabled && !document.pointerLockElement) {
+            attemptLock();
+        }
+    });
+
+    // --- ORIGINAL LOADING LOGIC ---
+    const FILE_URL = 'https://cdn.jsdelivr.net/gh/PlanetDogeCodes/EagletcraftX@main/egcfixed.xml';
+    const DB_NAME = 'GameCacheDB';
+
+    async function loadGame() {
+        return new Promise((res) => {
+            const dbReq = indexedDB.open(DB_NAME, 1);
+            dbReq.onupgradeneeded = (e) => e.target.result.createObjectStore('GameFiles', { keyPath: 'url' });
+            dbReq.onsuccess = (e) => {
+                const store = e.target.result.transaction('GameFiles', 'readwrite').objectStore('GameFiles');
+                store.get(FILE_URL).onsuccess = async (ev) => {
+                    if (ev.target.result) res(ev.target.result.content);
+                    else {
+                        const r = await fetch(FILE_URL);
+                        const t = await r.text();
+                        e.target.result.transaction('GameFiles', 'readwrite').objectStore('GameFiles').put({url: FILE_URL, content: t, timestamp: Date.now()});
+                        res(t);
+                    }
+                };
+            };
+        });
+    }
+
+    function start() {
+        const btn = document.querySelector('.play-btn');
+        btn.innerText = "LOADING...";
+        loadGame().then(html => {
+            game.contentDocument.open();
+            game.contentDocument.write(html);
+            game.contentDocument.close();
+            game.style.display = "block";
+            status.style.display = "block";
+            btn.style.display = "none";
+            
+            setTimeout(() => {
+                game.focus();
+                attemptLock();
+            }, 800);
+        });
+    }
+</script>
+</body>
+</html>
+
